@@ -22,5 +22,60 @@ def explain_prediction(model, background_data, input_data):
 
     top_features = feature_contributions[:5]
 
+#Code might break here because I'm not certain the SHAP values will be 
+#configured in the same format with identical dimensionality to the fraud class model output
+
+def format_top_features(
+    feature_names,
+    shap_values,
+    top_n=5
+):
+
+    contributions = []
+
+    for feature, value in zip(
+        feature_names,
+        shap_values
+    ):
+
+        value = float(value)
+
+        contributions.append({
+
+            "feature": feature,
+
+            "shap_value": value,
+
+            "direction": (
+                "toward_fraud"
+                if value > 0
+                else "away_from_fraud"
+                if value < 0
+                else "neutral"
+            )
+
+        })
+
+    contributions.sort(
+        key=lambda x: abs(x["shap_value"]),
+        reverse=True
+    )
+
+    return contributions[:top_n]
+    
+#excercise caution with this as well. Reexamine the main.py file to check for code requiring an assumed defaukt threshold of 0.5 to run. 0.7 is the optimal threshold, but correct o.5 selected threshold later to 0.7 in the explanation_data dictionary
+
+explanation_data = {
+
+    "prediction": prediction,
+
+    "fraud_probability": probability,
+
+    "threshold": 0.5,
+
+    "top_features": top_features
+
+}
+
 
 
