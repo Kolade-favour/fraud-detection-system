@@ -25,6 +25,45 @@ def validate_llm_config():
         raise ValueError("LLM model is not configured")
 
 
+
+def validate_explanation_data(data):
+
+    if data["prediction"] not in [0, 1]:
+
+        raise ValueError(
+            "Prediction must be 0 or 1"
+        )
+
+    probability = data["fraud_probability"]
+
+    if not 0 <= probability <= 1:
+
+        raise ValueError(
+            "Probability must be between 0 and 1"
+        )
+
+    if len(data["top_features"]) > 5:
+
+        raise ValueError(
+            "Maximum of five features allowed"
+        )
+
+    for feature in data["top_features"]:
+
+        if feature["direction"] not in [
+            "toward_fraud",
+            "away_from_fraud",
+            "neutral"
+        ]:
+
+            raise ValueError(
+                "Invalid SHAP contribution direction"
+            )
+
+    return True
+
+#System prompts and user prompts are designed to guide the LLM in generating
+#clear and accurate explanations of the model's predictions based on SHAP values.
 def build_system_prompt():
 
     return """
