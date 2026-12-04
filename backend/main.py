@@ -5,6 +5,8 @@ import pandas as pd
 import numpy as np
 import joblib
 from pathlib import Path
+from llm_explainer import generate_explanation
+
 
 app = FastAPI(
     title="Fraud Detection API",
@@ -132,4 +134,6 @@ def predict(transaction: Transaction):
             status_code=500,
             detail="Prediction could not be completed"
         )
-    
+    llm_result = generate_explanation(
+    explanation_data
+)
