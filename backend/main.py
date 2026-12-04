@@ -59,4 +59,77 @@ class Transaction(BaseModel):
 
     Amount: float = Field(ge=0)
 
+def preprocess_transaction(transaction):
+
+    data = transaction.model_dump()
+
+    df = pd.DataFrame([data])
+
+    df = df[feature_columns]
+
+    df[["Amount", "Time"]] = scaler.transform(
+        df[["Amount", "Time"]]
+    )
+
+    return df
+
+    
+def preprocess_transaction(transaction):
+
+    data = transaction.model_dump()
+
+    df = pd.DataFrame([data])
+
+    df = df[feature_columns]
+
+    df[["Amount", "Time"]] = scaler.transform(
+        df[["Amount", "Time"]]
+    )
+
+    return df
+
+
+def predict_transaction(processed_data):
+
+    prediction = int(
+        model.predict(processed_data)[0]
+    )
+
+    probability = float(
+        model.predict_proba(processed_data)[0][1]
+    )
+
+    return prediction, probability
+
+@app.get("/")
+def home():
+
+    return {
+        "message": "Fraud Detection API is running"
+    }
+
+@app.post("/predict")
+def predict(transaction: Transaction):
+
+    try:
+
+        processed_data = preprocess_transaction(
+            transaction
+        )
+
+        prediction, probability = predict_transaction(
+            processed_data
+        )
+
+        return {
+            "prediction": prediction,
+            "probability": probability
+        }
+
+    except Exception as e:
+        print(e)
+        raise HTTPException(
+            status_code=500,
+            detail="Prediction could not be completed"
+        )
     
