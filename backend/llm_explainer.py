@@ -182,8 +182,8 @@ def generate_explanation(explanation_data):
             "status": "success"
         }
 
-    except Exception:
-
+    except Exception as e:
+        print(f"Groq Error: {type(e).__name__} - {e}")
         return {
             "explanation": (
                 "A natural-language explanation is "
