@@ -2,6 +2,11 @@ import os
 import requests
 import json
 from dotenv import load_dotenv
+import logging
+
+logging.basicConfig(level=logging.INFO)
+
+logger = logging.getLogger(__name__)
 
 load_dotenv()
 
@@ -223,6 +228,8 @@ def generate_explanation(explanation_data):
 
     except Exception as e:
         print(f"Groq Error: {type(e).__name__} - {e}")
+        logger.exception("LLM explanation generation failed")
+        
         return {
             "explanation": (
                 "A natural-language explanation is "
@@ -233,3 +240,4 @@ def generate_explanation(explanation_data):
 
             "status": "fallback"
         }
+

@@ -65,17 +65,21 @@ def format_top_features(
     
 #excercise caution with this as well. Reexamine the main.py file to check for code requiring an assumed defaukt threshold of 0.5 to run. 0.7 is the optimal threshold, but correct o.5 selected threshold later to 0.7 in the explanation_data dictionary
 
-explanation_data = {
 
-    "prediction": prediction,
-
-    "fraud_probability": probability,
-
-    "threshold": 0.5,
-
-    "top_features": top_features
-
-}
-
-
+def build_explanation_payload(
+    prediction,
+    probability,
+    feature_names,
+    shap_values,
+    threshold=0.7,
+):
+    return {
+        "prediction": int(prediction),
+        "probability": float(probability),
+        "threshold": float(threshold),
+        "top_features": format_top_features(
+            feature_names,
+            shap_values[0].values,
+        ),
+    }
 

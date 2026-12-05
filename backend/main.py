@@ -1,4 +1,3 @@
-
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel, Field
 import pandas as pd
@@ -6,7 +5,7 @@ import numpy as np
 import joblib
 from pathlib import Path
 from llm_explainer import generate_explanation
-
+from explain import explain_prediction, format_top_features, build_explanation_payload
 
 app = FastAPI(
     title="Fraud Detection API",
@@ -118,7 +117,30 @@ def predict(transaction: Transaction):
         processed_data = preprocess_transaction(
             transaction
         )
+        # Ignore the old 0.5-threshold prediction and recalculate using 0.7
 
+        _, probability = predict_transaction(
+            processed_data
+        )
+        threshold = 0.7
+        prediction = int(probability >= threshold)
+
+        shap_values = explain_prediction(
+            model,
+            background_data,
+            processed_data,
+        )
+
+        explanation_data = build_explanation_payload(
+            prediction=prediction,
+            probability=probability,
+            feature_names=feature_names,
+            shap_values=shap_values,
+            threshold=threshold,
+        )
+
+        return explanation_data
+    
         prediction, probability = predict_transaction(
             processed_data
         )
@@ -137,3 +159,5 @@ def predict(transaction: Transaction):
     llm_result = generate_explanation(
     explanation_data
 )
+
+    
