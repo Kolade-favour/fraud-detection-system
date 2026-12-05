@@ -1,3 +1,4 @@
+import traceback
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel, Field
 import pandas as pd
@@ -7,6 +8,7 @@ from pathlib import Path
 from llm_explainer import generate_explanation
 from explain import explain_prediction, format_top_features, build_explanation_payload
 from fastapi.middleware.cors import CORSMiddleware
+
 app = FastAPI(
     title="Fraud Detection API",
     description="Credit Card Fraud Detection System",
@@ -19,7 +21,7 @@ app = FastAPI(
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],  # Restrict to specific origins in production
-    allow_credentials=True,
+    allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["*"],
 )
@@ -151,20 +153,29 @@ def predict(transaction: Transaction):
             shap_values=shap_values,
             threshold=threshold,
         )
-
+        #try except block just in case the llm API happens to
+        #  be down or the request fails for some reason. This will prevent the entire API from crashing and allow the user to still get a prediction and explanation data, even if the LLM explanation fails.
+        
+        try:
+           llm_result = generate_explanation(
+                        explanation_data)
+        except Exception as e:
+            print(f"LLM explanation generation failed: {e}")
+            llm_result = {
+                "explanation": (
+                    "A natural-language explanation is "
+                    "currently unavailable"
+                ),
+                "status": "error"
+            }
+                    
         return explanation_data
-    
-        prediction, probability = predict_transaction(
-            processed_data
-        )
 
     except Exception as e:
         print(e)
+        traceback.print_exc()
         raise HTTPException(
             status_code=500,
-            detail="Prediction could not be completed"
+            detail=f"Prediction could not be completed: {str(e)}"
         )
-    llm_result = generate_explanation(
-    explanation_data
-)
-
+ 
