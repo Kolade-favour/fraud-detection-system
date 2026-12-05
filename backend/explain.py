@@ -2,8 +2,10 @@ import shap
 import numpy as np
 
 def explain_prediction(model, background_data, input_data):
-
-    explainer = shap.Explainer(
+    if background_data is None:
+        explainer = shap.Explainer(model)
+    else:    
+        explainer = shap.Explainer(
         model,
         background_data
     )
@@ -11,7 +13,6 @@ def explain_prediction(model, background_data, input_data):
     shap_values = explainer(input_data)
 
     return shap_values
-
     values = shap_values.values
 
     feature_contributions = sorted(

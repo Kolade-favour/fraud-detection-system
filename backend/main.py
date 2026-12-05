@@ -6,11 +6,22 @@ import joblib
 from pathlib import Path
 from llm_explainer import generate_explanation
 from explain import explain_prediction, format_top_features, build_explanation_payload
-
+from fastapi.middleware.cors import CORSMiddleware
 app = FastAPI(
     title="Fraud Detection API",
     description="Credit Card Fraud Detection System",
     version="1.0"
+)
+
+
+
+#FASTAPI CORSMiddleware implementation in an attempt to fix the CORS issue when connecting to the frontend
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],  # Restrict to specific origins in production
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
 )
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -22,6 +33,8 @@ scaler = joblib.load(BASE_DIR / "scaler.pkl")
 feature_columns = joblib.load(
     BASE_DIR / "feature_columns.pkl"
 )
+
+feature_names = list(feature_columns)
 
 from pydantic import BaseModel, Field
 
@@ -127,7 +140,7 @@ def predict(transaction: Transaction):
 
         shap_values = explain_prediction(
             model,
-            background_data,
+            None,
             processed_data,
         )
 
@@ -145,11 +158,6 @@ def predict(transaction: Transaction):
             processed_data
         )
 
-        return {
-            "prediction": prediction,
-            "probability": probability
-        }
-
     except Exception as e:
         print(e)
         raise HTTPException(
@@ -160,4 +168,3 @@ def predict(transaction: Transaction):
     explanation_data
 )
 
-    
