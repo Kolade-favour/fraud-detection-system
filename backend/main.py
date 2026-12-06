@@ -74,7 +74,7 @@ class Transaction(BaseModel):
     V28: float
 
     Amount: float = Field(ge=0)
-
+    
 def preprocess_transaction(transaction):
 
     data = transaction.model_dump()
@@ -161,14 +161,19 @@ def predict(transaction: Transaction):
                         explanation_data)
         except Exception as e:
             print(f"LLM explanation generation failed: {e}")
-            llm_result = {
-                "explanation": (
-                    "A natural-language explanation is "
-                    "currently unavailable"
-                ),
-                "status": "error"
+            llm_result = {f"Could not generate explanation: {str(e)}"
             }
-                    
+
+        
+        if isinstance(llm_result, dict):
+           explanation_data["explanation"] = (
+               llm_result.get("explanation")
+               or llm_result.get("reasoning")
+               or str(llm_result)
+            )  
+        else:
+            explanation_data["explanation"] = llm_result   
+
         return explanation_data
 
     except Exception as e:

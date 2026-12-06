@@ -227,17 +227,6 @@ def generate_explanation(explanation_data):
         }
 
     except Exception as e:
-        print(f"Groq Error: {type(e).__name__} - {e}")
-        logger.exception("LLM explanation generation failed")
+        print(f"LLM Error in generate_explanation: {type(e).__name__}: {e}")
+        return f"A natural-language explanation is temporarily unavailable ({type(e).__name__}: {e})."
         
-        return {
-            "explanation": (
-                "A natural-language explanation is "
-                "temporarily unavailable. The model's "
-                "prediction and SHAP feature contributions "
-                "remain available."
-            ),
-
-            "status": "fallback"
-        }
-
