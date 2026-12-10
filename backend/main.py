@@ -156,13 +156,20 @@ def predict(transaction: Transaction):
         #try except block just in case the llm API happens to
         #  be down or the request fails for some reason. This will prevent the entire API from crashing and allow the user to still get a prediction and explanation data, even if the LLM explanation fails.
         
-        try:
-           llm_result = generate_explanation(
-                        explanation_data)
-        except Exception as e:
-            print(f"LLM explanation generation failed: {e}")
-            llm_result = {f"Could not generate explanation: {str(e)}"
-            }
+        #Now I'm imputing a superseeding if/else statemnt to prevent 
+        # 429 too many requests errors by ensuring only fraudulent transactions are fed into My select API
+
+        
+        if prediction == 1:
+            try:
+                llm_result = generate_explanation(
+                                    explanation_data)
+            except Exception as e:
+                print(f"LLM explanation generation failed: {e}")
+                llm_result = {f"Could not generate explanation: {str(e)}"
+                        }
+        else:
+            llm_result = "Transaction classified as legitimate; detailed LLM explanation skipped."        
 
         
         if isinstance(llm_result, dict):
