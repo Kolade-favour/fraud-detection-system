@@ -2,6 +2,7 @@
 import streamlit as st
 import requests
 import html
+import os
 import plotly.graph_objects as go
 
 # ==================================================
@@ -15,7 +16,12 @@ st.set_page_config(
     initial_sidebar_state="expanded"
 )
 
-API_BASE_URL = "http://localhost:8007"
+
+
+API_BASE_URL = os.getenv(
+    "API_BASE_URL",
+    "http://localhost:8007"
+)
 
 
 # ==================================================
@@ -1586,9 +1592,14 @@ elif selected_page == "Investigation":
                 )
             ]
 
+            predicted_label = (
+                    "Fraud" if int(predicted_class) == 1
+                    else "Legitimate"
+                )
+
             model_fields = [
                 ("Prediction ID", prediction_id),
-                ("Predicted class", predicted_class),
+                ("Predicted class", predicted_label),
                 ("Fraud probability", f"{fraud_probability:.6f}"),
                 ("Legitimate probability", f"{legitimate_probability:.6f}"),
                 ("Decision threshold", f"{threshold:.2f}"),
@@ -1987,7 +1998,7 @@ elif selected_page == "Investigation":
                     "SHAP contribution data is not available for this prediction."
                 )
 
-            
+
             # --------------------------------------
             # AI-GENERATED ANALYST EXPLANATION
             # --------------------------------------
@@ -2942,7 +2953,7 @@ elif selected_page == "Analyst Decisions":
         response = requests.get(
             f"{API_BASE_URL}/alerts",
             params={
-                "limit": 100,
+                "limit": 200,
                 "offset": 0
             },
             timeout=10

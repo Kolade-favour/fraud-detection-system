@@ -7,6 +7,7 @@ scipy
 # Visualization
 matplotlib
 seaborn
+plotly
 
 # Machine learning and imbalance handling
 scikit-learn
@@ -39,3 +40,9 @@ mysql-connector-python==26.10.0
 
 # python -dotenv
 python-dotenv
+
+# MLflow tracking and model registry
+mlflow
+
+# Google Gemini SDK
+google-genai

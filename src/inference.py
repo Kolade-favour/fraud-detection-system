@@ -1,4 +1,5 @@
 from src.database.database import get_database_connection
+from mlflow.tracking import MlflowClient
 import pandas as pd
 import json
 import shap
@@ -7,11 +8,21 @@ from scipy.special import expit
 from datetime import datetime, timezone
 from src.database.database import get_database_connection
 from src.mlflow_manager import MLflowManager
+import signal
+import threading
+import time
 
 
+shutdown_event = threading.Event()
 
-MODEL_VERSION = "m-94561d74a8de49369f120cdc81b9b98d"
-MODEL_URI = f"models:/{MODEL_VERSION}"
+
+def handle_shutdown(signum, frame):
+    print("\nShutdown signal received. Stopping inference service...")
+    shutdown_event.set()
+
+
+MODEL_NAME = "fraud-detection-xgboost"
+MODEL_URI = f"models:/{MODEL_NAME}@production"
 
 DECISION_THRESHOLD = 0.30
 
@@ -177,14 +188,25 @@ def fetch_processing_transactions(batch_size=100):
 
 def load_inference_model():
     """
-    Load the selected registered XGBoost pipeline from MLflow.
+    Load the production model and retrieve its registered version.
     """
 
     manager = MLflowManager()
 
-    model = manager.load_model(MODEL_URI)
+    client = MlflowClient()
 
-    return model
+    production_model = client.get_model_version_by_alias(
+        name="fraud-detection-xgboost",
+        alias="production"
+    )
+
+    model_version = str(production_model.version)
+
+    model = manager.load_model(
+        "models:/fraud-detection-xgboost@production"
+    )
+
+    return model, model_version
 
 def load_shap_explainer(model):
     """
@@ -203,7 +225,7 @@ def load_shap_explainer(model):
 
 
 
-def generate_predictions(transactions, model, explainer=None):
+def generate_predictions(transactions, model, model_version, explainer=None):
     """
     Generate enriched prediction results for the dashboard.
 
@@ -309,7 +331,7 @@ def generate_predictions(transactions, model, explainer=None):
             # Inference metadata
             "decision_threshold_used": DECISION_THRESHOLD,
             "predicted_class": int(predicted_classes[i]),
-            "model_version": MODEL_VERSION,
+            "model_version": model_version,
             "prediction_timestamp": datetime.now(
                 timezone.utc
             ).replace(tzinfo=None),
@@ -502,6 +524,68 @@ def mark_transactions_failed(simulation_ids):
         connection.close()
 
 
+def recover_stale_transactions(timeout_minutes=5):
+    """
+    Recover abandoned inference events.
+
+    Events are returned to pending only when:
+    1. Their status is still processing.
+    2. Their last update exceeds the configured timeout.
+    3. No prediction has been saved for the event.
+    """
+
+    if timeout_minutes <= 0:
+        raise ValueError("Timeout must be greater than zero.")
+
+    connection = get_database_connection()
+
+    if connection is None:
+        raise ConnectionError("Could not connect to the database.")
+
+    cursor = None
+
+    try:
+        connection.start_transaction()
+        cursor = connection.cursor()
+
+        query = """
+            UPDATE simulated_transactions AS s
+            SET s.processing_status = 'pending'
+            WHERE s.processing_status = 'processing'
+              AND s.updated_at < (
+                  CURRENT_TIMESTAMP(6) - INTERVAL %s MINUTE
+              )
+              AND NOT EXISTS (
+                  SELECT 1
+                  FROM prediction_results AS p
+                  WHERE p.simulation_id = s.simulation_id
+              )
+        """
+
+        cursor.execute(query, (timeout_minutes,))
+
+        recovered_count = cursor.rowcount
+
+        connection.commit()
+
+        if recovered_count > 0:
+            print(
+                f"Recovered {recovered_count} stale transactions."
+            )
+
+        return recovered_count
+
+    except Exception:
+        connection.rollback()
+        raise
+
+    finally:
+        if cursor:
+            cursor.close()
+
+        connection.close()
+
+
 
 def run_inference(
     max_transactions=1000,
@@ -547,7 +631,7 @@ def run_inference(
     print("Starting inference execution...")
 
     # 3. Load the model and SHAP explainer once
-    model = load_inference_model()
+    model, model_version = load_inference_model()
 
     explainer = load_shap_explainer(model)
 
@@ -591,6 +675,7 @@ def run_inference(
             predictions = generate_predictions(
                 transactions,
                 model,
+                model_version=model_version,
                 explainer=explainer
             )
 
@@ -658,10 +743,140 @@ def run_inference(
         "elapsed_seconds": elapsed_time
     }
 
+
+
+
+def run_inference_service(
+    batch_size=100,
+    poll_interval_seconds=2,
+    retry_delay_seconds=5
+):
+    """
+    Continuously process pending simulation events.
+
+    Loads the ML model and SHAP explainer once, then
+    repeatedly checks the database for pending events.
+    """
+
+    print("Starting continuous inference service...")
+
+    model = None
+    explainer = None
+
+    last_recovery_time = 0
+    recovery_interval_seconds = 60
+
+
+    while not shutdown_event.is_set():
+
+        try:
+            # Load the model and explainer only once
+            if model is None or explainer is None:
+
+                print("Loading inference model...")
+
+                model, model_version = load_inference_model()
+                explainer = load_shap_explainer(model)
+
+                print("Inference model and SHAP explainer are ready.")
+
+            current_time = time.monotonic()
+
+            if current_time - last_recovery_time >= recovery_interval_seconds:
+
+                try:
+                    recovered = recover_stale_transactions(
+                        timeout_minutes=5
+                    )
+
+                    if recovered > 0:
+                        print(f"Recovered {recovered} abandoned events.")
+
+                    last_recovery_time = current_time
+
+                except Exception as e:
+                    print(f"Transaction recovery failed: {e}")
+
+            # Claim pending transactions
+            transactions = claim_pending_transactions(
+                batch_size=batch_size
+            )
+
+            # No pending transactions: wait and poll again
+            if not transactions:
+
+                shutdown_event.wait(poll_interval_seconds)
+                continue
+
+            simulation_ids = [
+                transaction["simulation_id"]
+                for transaction in transactions
+            ]
+
+            print(
+                f"Claimed {len(transactions)} pending transactions."
+            )
+
+            try:
+                # Generate predictions and SHAP explanations
+                predictions = generate_predictions(
+                    transactions,
+                    model,
+                    model_version=model_version,
+                    explainer=explainer
+                )
+
+                # Save predictions and mark events as processed
+                saved = save_predictions(predictions)
+
+                print(
+                    f"Successfully processed {saved} transactions."
+                )
+
+            except Exception as e:
+
+                print(f"Inference batch failed: {e}")
+
+                # Mark the affected events as failed
+                try:
+                    updated = mark_transactions_failed(
+                        simulation_ids
+                    )
+
+                    print(f"Marked {updated} events as failed.")
+
+                except Exception as failure_error:
+
+                    print(
+                        "Could not update failed event statuses: "
+                        f"{failure_error}"
+                    )
+
+                    print(
+                        "Some events may remain in processing "
+                        "and require recovery."
+                    )
+
+                # Allow a short pause before processing another batch
+                shutdown_event.wait(retry_delay_seconds)
+
+        except Exception as e:
+
+            # Handles model loading and database polling errors
+            print(f"Inference service error: {e}")
+
+            shutdown_event.wait(retry_delay_seconds)
+
+    print("Inference service stopped.")
+
+
 if __name__ == "__main__":
 
-    run_inference(
-        max_transactions=1000,
+    signal.signal(signal.SIGINT, handle_shutdown)
+    signal.signal(signal.SIGTERM, handle_shutdown)
+
+    run_inference_service(
         batch_size=100,
-        max_runtime_seconds=300
+        poll_interval_seconds=2,
+        retry_delay_seconds=5
     )

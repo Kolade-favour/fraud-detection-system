@@ -6,7 +6,16 @@ from src.database.database import (
 )
 
 import time
+import signal
+import threading
 
+
+shutdown_event = threading.Event()
+
+
+def handle_shutdown(signum, frame):
+    print("\nShutdown signal received. Stopping simulator...")
+    shutdown_event.set()
 
 
 def fetch_transactions(batch_size=1000, last_source_record_id=0):
@@ -218,7 +227,8 @@ def reset_simulator_checkpoint(
 def run_simulator(
     max_transactions=1000,
     batch_size=100,
-    max_runtime_seconds=300
+    max_runtime_seconds=300,
+    batch_delay_seconds=2
 ):
     """
     Run a bounded transaction replay simulation.
@@ -239,6 +249,9 @@ def run_simulator(
             "Runtime must be greater than zero."
         )
 
+    if batch_delay_seconds < 0:
+        raise ValueError("Batch delay cannot be negative.")
+
     # 2. Initialize or retrieve checkpoint
     initialize_simulator_checkpoint()
 
@@ -256,6 +269,11 @@ def run_simulator(
 
     # 4. Main simulation loop
     while records_attempted < max_transactions:
+
+        if shutdown_event.is_set():
+            print("Simulator shutdown requested.")
+            break
+
 
         elapsed_time = time.monotonic() - start_timestamp
 
@@ -300,6 +318,10 @@ def run_simulator(
         # 7. Register transactions individually
         for transaction in transactions:
 
+            if shutdown_event.is_set():
+                print("Simulator shutdown requested.")
+                break
+
             elapsed_time = time.monotonic() - start_timestamp
 
             if elapsed_time >= max_runtime_seconds:
@@ -337,6 +359,11 @@ def run_simulator(
             f"Checkpoint: {last_source_id}"
         )
 
+
+        if not registration_failed and not shutdown_event.is_set():
+            if batch_delay_seconds > 0:
+                shutdown_event.wait(batch_delay_seconds)
+
         if registration_failed:
             print("Simulation stopped due to registration failure.")
             break
@@ -362,10 +389,83 @@ def run_simulator(
         "last_source_record_id": last_source_id
     }
 
+
+def run_simulator_service(
+    max_transactions=1000,
+    batch_size=100,
+    max_runtime_seconds=300,
+    batch_delay_seconds=2,
+    retry_delay_seconds=5
+):
+    """
+    Keep the transaction simulator running continuously.
+
+    Each execution cycle resumes from the saved checkpoint.
+    Registration failures and unexpected errors trigger
+    a retry after the configured delay.
+    """
+
+    print("Starting continuous transaction simulator...")
+
+    while not shutdown_event.is_set():
+
+        try:
+            # Execute one bounded simulation cycle
+            result = run_simulator(
+                max_transactions=max_transactions,
+                batch_size=batch_size,
+                max_runtime_seconds=max_runtime_seconds,
+                batch_delay_seconds=batch_delay_seconds
+            )
+
+            # Stop immediately if shutdown was requested
+            if shutdown_event.is_set():
+                break
+
+            # Check whether any transaction registration failed
+            if result["failed_events"] > 0:
+
+                print("Registration failure detected.")
+
+                print(
+                    f"Retrying in {retry_delay_seconds} seconds..."
+                )
+
+                shutdown_event.wait(retry_delay_seconds)
+
+                continue
+
+            # Report successful execution cycle
+            print(
+                "\nSimulation cycle finished. "
+                f"Registered: {result['events_registered']}"
+            )
+
+            # Wait before starting the next execution cycle
+            shutdown_event.wait(2)
+
+        except Exception as e:
+
+            print(f"Simulator service error: {e}")
+
+            print(
+                f"Retrying in {retry_delay_seconds} seconds..."
+            )
+
+            shutdown_event.wait(retry_delay_seconds)
+
+    print("Transaction simulator stopped.")
+
+
 if __name__ == "__main__":
 
-    run_simulator(
+    signal.signal(signal.SIGINT, handle_shutdown)
+    signal.signal(signal.SIGTERM, handle_shutdown)
+
+    run_simulator_service(
         max_transactions=1000,
         batch_size=100,
-        max_runtime_seconds=300
+        max_runtime_seconds=300,
+        batch_delay_seconds=2,
+        retry_delay_seconds=5
     )

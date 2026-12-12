@@ -219,35 +219,39 @@ __marimo__/
 # Streamlit
 .streamlit/secrets.toml
 
+
 # Dataset files
-data/
+data/*
+!data/raw/
+data/raw/*
+!data/raw/.gitkeep
 
 # Environment variables and secrets
 .env
 .env.*
 !.env.example
-
-# Python cache files
-__pycache__/
-*.py[cod]
-*$py.class
 
 # Virtual environments
 .venv/
 venv/
 env/
 
-# Environment variables and secrets
-.env
-.env.*
-!.env.example
+# Python cache
+__pycache__/
+*.py[cod]
 
-# Jupyter Notebook
+# Jupyter
 .ipynb_checkpoints/
 
 # Model artifacts
 *.joblib
 *.pkl
+
+# MLflow tracking and runtime databases
+mlruns/
+*.db
+*.sqlite
+*.sqlite3
 
 # Training outputs
 catboost_info/
@@ -257,4 +261,4 @@ catboost_info/
 
 # Operating system files
 .DS_Store
-Thumbs.db.env
+Thumbs.db
